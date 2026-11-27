@@ -4265,7 +4265,9 @@ document.addEventListener('click',e=>{
 function renderDetailedCategories(compiledMonths,yearExpenses){
   const list=document.getElementById('detailedCategoriesList');
   if(!list)return;
-  const divisor=Math.max(compiledMonths,1);
+  // La media annuale considera tutti i mesi trascorsi nell'anno,
+  // anche quelli in cui una categoria non ha registrato spese.
+  const divisor=annualMonthsElapsed();
   const grandTotal=total(yearExpenses);
   const grouped=new Map();
   for(const expense of yearExpenses){
@@ -4570,7 +4572,17 @@ function showPatrimonyTipAt(clientX){
   wrap.addEventListener('mouseleave',hidePatrimonyTip);
 })();
 function unionGroups(section){const out=[];MONTHS.forEach(m=>schemaForMonth(m)[section].forEach(g=>{let row=out.find(x=>x.name===g.name);if(!row){row={name:g.name,items:[]};out.push(row)}g.items.forEach(it=>{if(!row.items.includes(it))row.items.push(it)})}));return out;}
-function cells(values){const sum=values.reduce((a,b)=>a+b,0),active=Math.max(values.filter(v=>v!==0).length,1);return values.map(v=>`<td class="numcell">${v?euro(v):'—'}</td>`).join('')+`<td class="numcell">${euro(sum)}</td><td class="numcell">${euro(sum/active)}</td>`;}
+function annualMonthsElapsed(year=activeYear()){
+  const currentYear=new Date().getFullYear();
+  if(year<currentYear)return 12;
+  if(year>currentYear)return 1;
+  return new Date().getMonth()+1;
+}
+function cells(values){
+  const sum=values.reduce((a,b)=>a+b,0);
+  const divisor=Math.max(annualMonthsElapsed(),1);
+  return values.map(v=>`<td class="numcell">${v?euro(v):'—'}</td>`).join('')+`<td class="numcell">${euro(sum)}</td><td class="numcell">${euro(sum/divisor)}</td>`;
+}
 function renderAnnualTable(){let body=`<thead><tr><th>Voce</th>${MONTHS.map(m=>`<th>${m.slice(0,3)}</th>`).join('')}<th>Somma</th><th>Media</th></tr></thead><tbody>`;body+=`<tr class="headrow"><td colspan="15">ENTRATE</td></tr>`;for(const category of incomeCategories()){body+=`<tr><td>${escapeHtml(category)}</td>${cells(MONTHS.map((_,i)=>total(incomeMonthEntries(i).filter(e=>e.category===category))))}</tr>`;}for(const section of ['necessita','extra']){body+=`<tr class="headrow"><td colspan="15" style="color:${SECTION_COLORS[section]};background:${section==='necessita'?'rgba(104,174,232,.08)':'rgba(237,203,88,.08)'}">${SECTION_LABELS[section].toUpperCase()}</td></tr>`;for(const g of unionGroups(section)){const gv=MONTHS.map((_,i)=>total(monthEntries(i).filter(e=>e.section===section&&e.group===g.name)));body+=`<tr class="group-row"><td>${escapeHtml(g.name)}</td>${cells(gv)}</tr>`;for(const item of g.items){body+=`<tr class="item-row"><td>${escapeHtml(item)}</td>${cells(MONTHS.map((_,i)=>categoryValue(i,section,g.name,item)))}</tr>`;}}}body+=`<tr class="headrow"><td colspan="15" style="color:var(--risparmi);background:rgba(208,122,213,.08)">INVESTIMENTI</td></tr>`;const ritems=[...new Set(MONTHS.flatMap(m=>schemaForMonth(m).risparmi))];for(const item of ritems)body+=`<tr><td>${escapeHtml(item)}</td>${cells(MONTHS.map((_,i)=>categoryValue(i,'risparmi','',item)))}</tr>`;body+=`<tr class="total-row"><td>TOTALE USCITE</td>${cells(MONTHS.map((_,i)=>monthTotals(i).spese))}</tr><tr class="total-row"><td>ENTRATE MENO USCITE</td>${cells(MONTHS.map((_,i)=>monthTotals(i).differenza))}</tr></tbody>`;document.getElementById('annualTable').innerHTML=body;}
 
 let selectedMonth=new Date().getMonth();
