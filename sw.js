@@ -1,21 +1,18 @@
-/* Service worker per Spese 2026
-   Cache della pagina e delle risorse già caricate online.
-   Le modifiche alla versione aggiornano automaticamente la cache. */
-const CACHE_NAME = 'spese-2026-v1';
-const CORE_URLS = ['./'];
+/* Service worker Spese 2026
+   Network-first: con internet controlla sempre la versione online.
+   Offline: usa l'ultima copia salvata. */
+
+const CACHE_NAME = 'spese-2026-v2';
+const APP_ROOT = new URL('./', self.registration.scope).href;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    for (const url of CORE_URLS) {
-      try {
-        const response = await fetch(url, { cache: 'reload' });
-        if (response && (response.ok || response.type === 'opaque')) {
-          await cache.put(url, response);
-        }
-      } catch (error) {
-        // L'installazione non deve fallire per una risorsa momentaneamente irraggiungibile.
-      }
+    try {
+      const response = await fetch(APP_ROOT, { cache: 'no-store' });
+      if (response && response.ok) await cache.put(APP_ROOT, response.clone());
+    } catch (error) {
+      // La pagina verrà salvata al primo accesso online.
     }
     await self.skipWaiting();
   })());
@@ -24,13 +21,12 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)));
+    await Promise.all(
+      keys.filter(key => key.startsWith('spese-2026-') && key !== CACHE_NAME)
+          .map(key => caches.delete(key))
+    );
     await self.clients.claim();
   })());
-});
-
-self.addEventListener('message', event => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('fetch', event => {
@@ -38,44 +34,28 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (!['http:', 'https:'].includes(url.protocol)) return;
+  if (url.origin !== self.location.origin) return;
 
-  // Le navigazioni funzionano offline usando l'ultima pagina visitata.
-  if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      try {
-        const response = await fetch(request);
-        if (response && response.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          await cache.put('./', response.clone());
-        }
-        return response;
-      } catch (error) {
-        const cached = await caches.match(request) || await caches.match('./');
-        if (cached) return cached;
-        return new Response(
-          '<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spese 2026</title><body style="font-family:system-ui;padding:24px;background:#182235;color:white"><h2>Sei offline</h2><p>Apri l’app almeno una volta con internet attivo per salvarla sul dispositivo.</p></body></html>',
-          { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-        );
-      }
-    })());
-    return;
-  }
-
-  // Cache-first per gli asset: gli script già scaricati restano disponibili offline.
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request);
-    if (cached) return cached;
-
     try {
-      const response = await fetch(request);
-      if (response && (response.ok || response.type === 'opaque')) {
-        await cache.put(request, response.clone());
-      }
+      // Bypassa la cache HTTP del browser e chiede la risorsa pubblicata.
+      const response = await fetch(request, { cache: 'no-store' });
+      if (response && response.ok) await cache.put(request, response.clone());
       return response;
     } catch (error) {
-      return cached || Response.error();
+      const cached = await cache.match(request);
+      if (cached) return cached;
+
+      if (request.mode === 'navigate') {
+        const appCopy = await cache.match(APP_ROOT);
+        if (appCopy) return appCopy;
+      }
+
+      return new Response('Sei offline e questa risorsa non è ancora stata salvata.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+      });
     }
   })());
 });
