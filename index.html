@@ -4492,7 +4492,19 @@ function renderChart(){
   hidePatrimonyTip();
   if(!has){svg.innerHTML='';chartPoints=[];return;}
   const min=Math.min(...entered),max=Math.max(...entered);
-  const padding=Math.max((max-min)*.15,Math.abs(max)*.05,100),low=min-padding,high=max+padding,range=high-low||1;
+
+  // Scala verticale con intervalli "puliti" (1, 2 o 5 × una potenza di 10).
+  // In questo modo le etichette dell'asse non mostrano importi casuali.
+  const rawStep=(max-min||Math.max(Math.abs(max),100))/4;
+  const magnitude=Math.pow(10,Math.floor(Math.log10(rawStep)));
+  const normalized=rawStep/magnitude;
+  const niceFactor=normalized<=1?1:normalized<=2?2:normalized<=5?5:10;
+  const axisStep=niceFactor*magnitude;
+  let low=Math.floor(min/axisStep)*axisStep;
+  let high=Math.ceil(max/axisStep)*axisStep;
+  if(high===low){low-=axisStep;high+=axisStep;}
+  const range=high-low||1;
+
   const step=series.length>1?(880/(series.length-1)):0;
   const points=series.map((p,i)=>Number.isFinite(p.value)?{x:14+i*step,y:195-((p.value-low)/range)*150,value:p.value,label:p.label,month:p.month,year:p.year,index:i}:null);
   chartPoints=points.filter(Boolean);
@@ -4502,7 +4514,7 @@ function renderChart(){
   const paths=segments.map(seg=>seg.length>1?`<path class="line" d="${seg.map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ')}"/>`:'').join('');
   const showDots=chartPoints.length<=40;
   const dots=showDots?chartPoints.map(p=>`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="var(--primary)"/>`).join(''):'';
-  const ticks=[0,1,2,3,4].map(k=>{const y=45+(150/4)*k;return {y,value:high-((high-low)/4)*k};});
+  const ticks=[0,1,2,3,4].map(k=>{const y=45+(150/4)*k;return {y,value:high-axisStep*k};});
   const grid=ticks.map(t=>`<line class="gridline" x1="6" y1="${t.y.toFixed(1)}" x2="902" y2="${t.y.toFixed(1)}"/>`).join('')
     +[0,1,2,3,4].map(k=>{const x=6+(896/4)*k;return `<line class="gridline" x1="${x.toFixed(1)}" y1="45" x2="${x.toFixed(1)}" y2="195"/>`}).join('');
   const areas=segments.filter(seg=>seg.length>1).map(seg=>`<path class="area" d="${seg.map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ')} L ${seg[seg.length-1].x.toFixed(1)} 200 L ${seg[0].x.toFixed(1)} 200 Z"/>`).join('');
